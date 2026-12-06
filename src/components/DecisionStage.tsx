@@ -83,7 +83,7 @@ export function DecisionStage({ foods, restaurants, onLogLunch }: Props) {
 
         <div className="order-1 px-2 py-2 sm:px-3 lg:order-2 lg:py-4">
           <p className="text-xs font-bold uppercase tracking-[.2em] text-orange-300">Lunch, decided</p>
-          <h1 className="mt-2 text-3xl font-bold leading-tight sm:text-4xl">What sounds good today?</h1>
+          <h1 className="mt-2 text-3xl font-bold leading-tight sm:text-4xl">Ajk ami Ki Khabo?</h1>
           <p className="mt-2 max-w-md text-sm text-stone-300">Spin your active dishes, choose where to get it, and save your lunch.</p>
 
           {selected ? (

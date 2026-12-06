@@ -1,0 +1,6 @@
+{
+  "name": "LunchSpin",
+  "description": "Interactive two-stage spinning wheel web application to decide your lunch restaurant and dish effortlessly.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,320 +1,86 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createSampleRestaurants } from '../data/sampleData';
-import type {
-  LunchHistoryEntry,
-  MenuItem,
-  Restaurant,
-  SpinPreferences,
-} from '../types/lunch';
+import { createSampleData } from '../data/sampleData';
+import type { FoodItem, LunchHistoryEntry, Restaurant } from '../types/lunch';
 
 const STORAGE_KEY = 'lunchspin_store_v1';
+interface StoreState { foods: FoodItem[]; restaurants: Restaurant[]; history: LunchHistoryEntry[] }
+type LegacyRestaurant = { id: string; name: string; enabled?: boolean; address?: string; imageUrl?: string; isSample?: boolean; items?: Array<{ id: string; name: string; price?: number; enabled?: boolean }> };
+const newId = (prefix: string) => `${prefix}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
-interface PersistedState {
-  initialized: boolean;
-  restaurants: Restaurant[];
-  history: LunchHistoryEntry[];
-  preferences: SpinPreferences;
+function migrate(raw: { foods?: FoodItem[]; restaurants?: LegacyRestaurant[]; history?: LunchHistoryEntry[] }): StoreState {
+  if (Array.isArray(raw.foods) && Array.isArray(raw.restaurants)) {
+    return { foods: raw.foods, restaurants: raw.restaurants as Restaurant[], history: raw.history ?? [] };
+  }
+
+  const foods: FoodItem[] = [];
+  const oldToFood = new Map<string, string>();
+  const restaurants = (raw.restaurants ?? []).map((old) => {
+    const offers = (old.items ?? []).map((item) => {
+      const key = item.name.trim().toLocaleLowerCase();
+      let food = foods.find((entry) => entry.name.trim().toLocaleLowerCase() === key);
+      if (!food) {
+        food = { id: item.id, name: item.name, enabled: item.enabled ?? true };
+        foods.push(food);
+      } else food.enabled = food.enabled || (item.enabled ?? true);
+      oldToFood.set(item.id, food.id);
+      return { foodId: food.id, price: item.price };
+    });
+    return { id: old.id, name: old.name, enabled: old.enabled ?? true, address: old.address, imageUrl: old.imageUrl, isSample: old.isSample, offers };
+  });
+  const history = (raw.history ?? []).map((entry) => ({ ...entry, itemId: oldToFood.get(entry.itemId) ?? entry.itemId }));
+  return { foods, restaurants, history };
 }
 
-const DEFAULT_PREFERENCES: SpinPreferences = {
-  excludeYesterday: true,
-  reduceRecentOdds: true,
-  soundEnabled: true,
-};
-
-function createId(prefix: string): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}-${crypto.randomUUID()}`;
+function load(): StoreState {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) return migrate(JSON.parse(saved));
+    } catch { /* Use starter data when saved data cannot be read. */ }
   }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function loadInitialState(): PersistedState {
-  if (typeof window === 'undefined') {
-    return {
-      initialized: true,
-      restaurants: createSampleRestaurants(),
-      history: [],
-      preferences: DEFAULT_PREFERENCES,
-    };
-  }
-
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      if (parsed && parsed.initialized && Array.isArray(parsed.restaurants)) {
-        return {
-          initialized: true,
-          restaurants: parsed.restaurants,
-          history: Array.isArray(parsed.history) ? parsed.history : [],
-          preferences: {
-            ...DEFAULT_PREFERENCES,
-            ...(parsed.preferences ?? {}),
-          },
-        };
-      }
-    }
-  } catch {
-    // Fall back to clean sample state if localStorage is malformed
-  }
-
-  return {
-    initialized: true,
-    restaurants: createSampleRestaurants(),
-    history: [],
-    preferences: DEFAULT_PREFERENCES,
-  };
+  return { ...createSampleData(), history: [] };
 }
 
 export function useLunchSpinStore() {
-  const [state, setState] = useState<PersistedState>(loadInitialState);
-
+  const [state, setState] = useState<StoreState>(load);
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors gracefully
-    }
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* Storage can be full or unavailable. */ }
   }, [state]);
 
-  const addRestaurant = useCallback((name: string): string => {
-    const trimmed = name.trim();
-    if (!trimmed) return '';
-    const newId = createId('rest');
-    const newRestaurant: Restaurant = {
-      id: newId,
-      name: trimmed,
-      enabled: true,
-      isSample: false,
-      items: [],
-    };
-    setState((prev) => ({
-      ...prev,
-      restaurants: [newRestaurant, ...prev.restaurants],
-    }));
-    return newId;
+  const addFood = useCallback((name: string, imageUrl?: string) => {
+    const trimmed = name.trim(); if (!trimmed) return;
+    setState((s) => ({ ...s, foods: [...s.foods, { id: newId('food'), name: trimmed, enabled: true, imageUrl: imageUrl?.trim() || undefined }] }));
   }, []);
-
-  const updateRestaurant = useCallback((id: string, name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setState((prev) => ({
-      ...prev,
-      restaurants: prev.restaurants.map((r) =>
-        r.id === id ? { ...r, name: trimmed, isSample: false } : r
-      ),
-    }));
+  const updateFood = useCallback((id: string, name: string, imageUrl?: string) => {
+    if (!name.trim()) return;
+    setState((s) => ({ ...s, foods: s.foods.map((f) => f.id === id ? { ...f, name: name.trim(), imageUrl: imageUrl?.trim() || undefined } : f) }));
   }, []);
+  const deleteFood = useCallback((id: string) => setState((s) => ({ ...s, foods: s.foods.filter((f) => f.id !== id), restaurants: s.restaurants.map((r) => ({ ...r, offers: r.offers.filter((o) => o.foodId !== id) })) })), []);
+  const toggleFood = useCallback((id: string) => setState((s) => ({ ...s, foods: s.foods.map((f) => f.id === id ? { ...f, enabled: !f.enabled } : f) })), []);
 
-  const deleteRestaurant = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      restaurants: prev.restaurants.filter((r) => r.id !== id),
-    }));
+  const addRestaurant = useCallback((name: string, address?: string, imageUrl?: string) => {
+    if (!name.trim()) return;
+    setState((s) => ({ ...s, restaurants: [{ id: newId('rest'), name: name.trim(), enabled: true, address: address?.trim() || undefined, imageUrl: imageUrl?.trim() || undefined, offers: [] }, ...s.restaurants] }));
   }, []);
-
-  const toggleRestaurantEnabled = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      restaurants: prev.restaurants.map((r) =>
-        r.id === id ? { ...r, enabled: !r.enabled } : r
-      ),
-    }));
+  const updateRestaurant = useCallback((id: string, name: string, address?: string, imageUrl?: string) => {
+    if (!name.trim()) return;
+    setState((s) => ({ ...s, restaurants: s.restaurants.map((r) => r.id === id ? { ...r, name: name.trim(), address: address?.trim() || undefined, imageUrl: imageUrl?.trim() || undefined } : r) }));
   }, []);
+  const deleteRestaurant = useCallback((id: string) => setState((s) => ({ ...s, restaurants: s.restaurants.filter((r) => r.id !== id) })), []);
+  const toggleRestaurant = useCallback((id: string) => setState((s) => ({ ...s, restaurants: s.restaurants.map((r) => r.id === id ? { ...r, enabled: !r.enabled } : r) })), []);
+  const setOffer = useCallback((restaurantId: string, foodId: string, enabled: boolean, price?: number) => setState((s) => ({ ...s, restaurants: s.restaurants.map((r) => {
+    if (r.id !== restaurantId) return r;
+    const offers = r.offers.filter((offer) => offer.foodId !== foodId);
+    return { ...r, offers: enabled ? [...offers, { foodId, price: typeof price === 'number' && Number.isFinite(price) && price >= 0 ? Math.round(price) : undefined }] : offers };
+  }) })), []);
 
-  const addMenuItem = useCallback(
-    (restaurantId: string, name: string, price?: number) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      const validPrice =
-        typeof price === 'number' && !Number.isNaN(price) && price >= 0
-          ? Math.round(price)
-          : undefined;
-      const newItem: MenuItem = {
-        id: createId('item'),
-        name: trimmed,
-        price: validPrice,
-        enabled: true,
-      };
-      setState((prev) => ({
-        ...prev,
-        restaurants: prev.restaurants.map((r) =>
-          r.id === restaurantId
-            ? { ...r, isSample: false, items: [...r.items, newItem] }
-            : r
-        ),
-      }));
-    },
-    []
-  );
-
-  const updateMenuItem = useCallback(
-    (restaurantId: string, itemId: string, name: string, price?: number) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      const validPrice =
-        typeof price === 'number' && !Number.isNaN(price) && price >= 0
-          ? Math.round(price)
-          : undefined;
-      setState((prev) => ({
-        ...prev,
-        restaurants: prev.restaurants.map((r) =>
-          r.id === restaurantId
-            ? {
-                ...r,
-                isSample: false,
-                items: r.items.map((item) =>
-                  item.id === itemId
-                    ? { ...item, name: trimmed, price: validPrice }
-                    : item
-                ),
-              }
-            : r
-        ),
-      }));
-    },
-    []
-  );
-
-  const deleteMenuItem = useCallback((restaurantId: string, itemId: string) => {
-    setState((prev) => ({
-      ...prev,
-      restaurants: prev.restaurants.map((r) =>
-        r.id === restaurantId
-          ? { ...r, items: r.items.filter((item) => item.id !== itemId) }
-          : r
-      ),
-    }));
+  const logLunchChoice = useCallback((entry: Omit<LunchHistoryEntry, 'id' | 'dateISO'>) => {
+    const created = { ...entry, id: newId('hist'), dateISO: new Date().toISOString() };
+    setState((s) => ({ ...s, history: [created, ...s.history] })); return created;
   }, []);
+  const deleteHistoryEntry = useCallback((id: string) => setState((s) => ({ ...s, history: s.history.filter((h) => h.id !== id) })), []);
+  const clearHistory = useCallback(() => setState((s) => ({ ...s, history: [] })), []);
+  const activeFoods = useMemo(() => state.foods.filter((food) => food.enabled), [state.foods]);
 
-  const toggleMenuItemEnabled = useCallback(
-    (restaurantId: string, itemId: string) => {
-      setState((prev) => ({
-        ...prev,
-        restaurants: prev.restaurants.map((r) =>
-          r.id === restaurantId
-            ? {
-                ...r,
-                items: r.items.map((item) =>
-                  item.id === itemId ? { ...item, enabled: !item.enabled } : item
-                ),
-              }
-            : r
-        ),
-      }));
-    },
-    []
-  );
-
-  const clearSampleRestaurants = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      restaurants: prev.restaurants.filter((r) => !r.isSample),
-    }));
-  }, []);
-
-  const restoreSampleRestaurants = useCallback(() => {
-    setState((prev) => {
-      const samples = createSampleRestaurants();
-      const existingIds = new Set(prev.restaurants.map((r) => r.id));
-      const toAdd = samples.filter((s) => !existingIds.has(s.id));
-      return {
-        ...prev,
-        restaurants: [...prev.restaurants, ...toAdd],
-      };
-    });
-  }, []);
-
-  const logLunchChoice = useCallback(
-    (entry: Omit<LunchHistoryEntry, 'id' | 'dateISO'>): LunchHistoryEntry => {
-      const created: LunchHistoryEntry = {
-        ...entry,
-        id: createId('hist'),
-        dateISO: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        history: [created, ...prev.history],
-      }));
-      return created;
-    },
-    []
-  );
-
-  const deleteHistoryEntry = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      history: prev.history.filter((h) => h.id !== id),
-    }));
-  }, []);
-
-  const clearHistory = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      history: [],
-    }));
-  }, []);
-
-  const updatePreferences = useCallback((patch: Partial<SpinPreferences>) => {
-    setState((prev) => ({
-      ...prev,
-      preferences: { ...prev.preferences, ...patch },
-    }));
-  }, []);
-
-  const activeRestaurants = useMemo(
-    () => state.restaurants.filter((r) => r.enabled),
-    [state.restaurants]
-  );
-
-  const hasSampleRestaurants = useMemo(
-    () => state.restaurants.some((r) => r.isSample),
-    [state.restaurants]
-  );
-
-  // Most recent logged lunch entry (used for "exclude yesterday's / last pick")
-  const lastLunchEntry = useMemo(
-    () => (state.history.length > 0 ? state.history[0] : null),
-    [state.history]
-  );
-
-  // Frequency map of items picked in the last 5 days (or last 7 entries)
-  const recentItemPickCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    const fiveDaysAgo = Date.now() - 5 * 24 * 60 * 60 * 1000;
-
-    state.history.forEach((entry, index) => {
-      const ts = Date.parse(entry.dateISO);
-      if (index < 7 || (!Number.isNaN(ts) && ts >= fiveDaysAgo)) {
-        counts.set(entry.itemId, (counts.get(entry.itemId) ?? 0) + 1);
-      }
-    });
-
-    return counts;
-  }, [state.history]);
-
-  return {
-    restaurants: state.restaurants,
-    activeRestaurants,
-    history: state.history,
-    preferences: state.preferences,
-    hasSampleRestaurants,
-    lastLunchEntry,
-    recentItemPickCounts,
-    addRestaurant,
-    updateRestaurant,
-    deleteRestaurant,
-    toggleRestaurantEnabled,
-    addMenuItem,
-    updateMenuItem,
-    deleteMenuItem,
-    toggleMenuItemEnabled,
-    clearSampleRestaurants,
-    restoreSampleRestaurants,
-    logLunchChoice,
-    deleteHistoryEntry,
-    clearHistory,
-    updatePreferences,
-  };
+  return { ...state, activeFoods, addFood, updateFood, deleteFood, toggleFood, addRestaurant, updateRestaurant, deleteRestaurant, toggleRestaurant, setOffer, logLunchChoice, deleteHistoryEntry, clearHistory };
 }

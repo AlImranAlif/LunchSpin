@@ -1,16 +1,23 @@
-export interface MenuItem {
+export interface FoodItem {
   id: string;
   name: string;
-  price?: number;
   enabled: boolean;
+  imageUrl?: string;
+}
+
+export interface RestaurantOffer {
+  foodId: string;
+  price?: number;
 }
 
 export interface Restaurant {
   id: string;
   name: string;
   enabled: boolean;
+  address?: string;
+  imageUrl?: string;
+  offers: RestaurantOffer[];
   isSample?: boolean;
-  items: MenuItem[];
 }
 
 export interface LunchHistoryEntry {
@@ -21,20 +28,8 @@ export interface LunchHistoryEntry {
   itemId: string;
   itemName: string;
   price?: number;
+  imageUrl?: string;
 }
-
-export interface SpinPreferences {
-  excludeYesterday: boolean;
-  reduceRecentOdds: boolean;
-  soundEnabled: boolean;
-}
-
-export type DecisionStage =
-  | 'SELECT_RESTAURANT'
-  | 'RESTAURANT_PICKED'
-  | 'SELECT_FOOD'
-  | 'FOOD_PICKED'
-  | 'CONFIRMED';
 
 export interface WheelSegment {
   id: string;

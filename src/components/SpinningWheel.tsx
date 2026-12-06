@@ -263,6 +263,22 @@ export function SpinningWheel({
                 );
               })
             )}
+            {slices.map((slice, index) => {
+              if (!slice.segment.imageUrl) return null;
+              const angle = ((slice.midDeg - 90) * Math.PI) / 180;
+              const imageX = WHEEL_CENTER + Math.cos(angle) * 139 - 15;
+              const imageY = WHEEL_CENTER + Math.sin(angle) * 139 - 15;
+              const clipId = `wheel-food-image-${index}`;
+              return (
+                <g key={`image-${slice.segment.id}`} aria-hidden="true">
+                  <defs>
+                    <clipPath id={clipId}><circle cx={imageX + 15} cy={imageY + 15} r="15" /></clipPath>
+                  </defs>
+                  <circle cx={imageX + 15} cy={imageY + 15} r="16.5" fill="white" />
+                  <image href={slice.segment.imageUrl} x={imageX} y={imageY} width="30" height="30" preserveAspectRatio="xMidYMid slice" clipPath={`url(#${clipId})`} />
+                </g>
+              );
+            })}
           </g>
 
           {/* Center Hub Ring */}

@@ -11,10 +11,12 @@ interface LunchHistoryPanelProps {
 function formatHistoryDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleDateString('en-US', {
+  return date.toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
   });
 }
 
@@ -32,7 +34,8 @@ export function LunchHistoryPanel({
     return history.filter(
       (entry) =>
         entry.restaurantName.toLowerCase().includes(q) ||
-        entry.itemName.toLowerCase().includes(q)
+        entry.foodName.toLowerCase().includes(q) ||
+        entry.menuItemName.toLowerCase().includes(q)
     );
   }, [history, query]);
 
@@ -48,8 +51,8 @@ export function LunchHistoryPanel({
         entry.restaurantName,
         (restCounts.get(entry.restaurantName) ?? 0) + 1
       );
-      if (typeof entry.price === 'number') {
-        pricedTotal += entry.price;
+      if (typeof entry.priceBDT === 'number') {
+        pricedTotal += entry.priceBDT;
         pricedCount += 1;
       }
     });
@@ -96,7 +99,7 @@ export function LunchHistoryPanel({
           ) : (
             <p className="mt-1 text-sm text-stone-600">
               Your confirmed lunches are saved here to help avoid repeating
-              dishes.
+              confirmed dishes and restaurant menu items.
             </p>
           )}
         </div>
@@ -155,7 +158,7 @@ export function LunchHistoryPanel({
             No lunch history recorded yet.
           </p>
           <p className="mt-1 text-xs text-stone-500">
-            Once you spin both wheels and confirm a meal, it will appear here.
+            Spin a dish, choose a verified restaurant menu item, then confirm to save lunch here.
           </p>
         </div>
       ) : filtered.length === 0 ? (
@@ -169,8 +172,9 @@ export function LunchHistoryPanel({
               <tr className="border-b border-stone-200 text-xs font-medium text-stone-500">
                 <th className="py-3 pr-4">Date</th>
                 <th className="py-3 pr-4">Restaurant</th>
-                <th className="py-3 pr-4">Selected Food</th>
-                <th className="py-3 pr-4 text-right">Est. Price</th>
+                <th className="py-3 pr-4">Wheel food</th>
+                <th className="py-3 pr-4">Menu item</th>
+                <th className="py-3 pr-4 text-right">Price (BDT)</th>
                 <th className="py-3 text-right">Action</th>
               </tr>
             </thead>
@@ -183,15 +187,16 @@ export function LunchHistoryPanel({
                   <td className="py-3 pr-4 font-medium text-stone-900">
                     {entry.restaurantName}
                   </td>
-                  <td className="py-3 pr-4 text-stone-700">{entry.itemName}</td>
+                  <td className="py-3 pr-4 text-stone-700">{entry.foodName}</td>
+                  <td className="py-3 pr-4 text-stone-700">{entry.menuItemName}</td>
                   <td className="py-3 pr-4 text-right font-mono text-xs text-stone-700 tabular-nums whitespace-nowrap">
-                    {entry.price !== undefined ? `৳${entry.price}` : '—'}
+                    {entry.priceBDT !== undefined ? `৳${entry.priceBDT}` : '—'}
                   </td>
                   <td className="py-3 text-right">
                     <button
                       type="button"
                       onClick={() => onDeleteEntry(entry.id)}
-                      aria-label={`Remove ${entry.itemName} from history`}
+                      aria-label={`Remove ${entry.foodName} from history`}
                       className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-red-50 hover:text-[#DC2626]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

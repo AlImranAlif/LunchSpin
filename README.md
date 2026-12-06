@@ -9,4 +9,4 @@ npm install
 npm run dev
 ```
 
-Foods, restaurant offers, and lunch history are stored in browser localStorage. Existing LunchSpin restaurant menus are migrated to the shared food list the first time the new version opens.
+Wheel foods are managed independently from restaurant menus. Restaurant menu entries only appear as wheel matches after a user explicitly links them to a food. Foods, restaurant details, menu verification data, and lunch history are stored in browser localStorage. Existing user menus and history are migrated; built-in sample listings are removed so the app does not present invented restaurants as real.
